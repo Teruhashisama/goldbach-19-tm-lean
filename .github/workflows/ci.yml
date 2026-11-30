@@ -1,0 +1,55 @@
+name: Verify 19-State Goldbach TM Formal Proof
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  lean4-verify:
+    name: Lean 4.16.0 Kernel Verification (Zero Mathlib)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install elan and matching Lean toolchain
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Check for forbidden proof shortcuts
+        run: |
+          if grep -rnE '(^[[:space:]]*(private[[:space:]]+|protected[[:space:]]+)?axiom[[:space:]]|\bsorry\b|\bnative_decide\b|@\[implemented_by|@\[extern\b)' lean4/Goldbach19 lean4/Goldbach19.lean; then
+            echo "ERROR: Forbidden construct found in Lean sources!"
+            exit 1
+          fi
+          echo "PASS: No sorry, custom axiom, native_decide, or extern overrides found."
+
+      - name: Clean build Lean 4 proof and verify axioms
+        working-directory: lean4
+        run: |
+          lake clean
+          lake build 2>&1 | tee build.log
+          grep -q "'Goldbach19.goldbach19_tnf_string' does not depend on any axioms" build.log
+          grep -q "'Goldbach19.goldbach19_zero_start_string' does not depend on any axioms" build.log
+          grep -q "'Goldbach19.goldbach19_halts_iff_not_goldbach' depends on axioms: \[propext, Classical.choice, Quot.sound\]" build.log
+          grep -q "'Goldbach19.goldbach19_halts_iff_goldbach_false' depends on axioms: \[propext, Classical.choice, Quot.sound\]" build.log
+          echo "PASS: All top-level theorems built cleanly and use only standard Lean 4 axioms."
+
+  independent-scripts:
+    name: Independent Node.js & Rust Verifiers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Node.js independent verifier (n=4..120 & 1,560 pairs)
+        run: node verify/verify_gb19.mjs
+
+      - name: Compile and run standalone Rust verifier (n=4..302 & 2,450 pairs)
+        run: |
+          rustc -O verify/verify_gb19.rs -o /tmp/verify_gb19_rs
+          /tmp/verify_gb19_rs

@@ -1,0 +1,7 @@
+lean4/.lake/
+lean4/build.log
+verify/*.exe
+verify/verify_gb19_rs
+*.o
+*.pdb
+.DS_Store
